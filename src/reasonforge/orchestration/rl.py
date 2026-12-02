@@ -12,7 +12,6 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Literal
 
-import pyarrow.parquet as pq
 import yaml
 
 from reasonforge.config import file_sha256, identity_hash
@@ -434,6 +433,8 @@ def _validate_adapter_selection(path: Path) -> list[str]:
 
 
 def _validate_train_dataset(path: Path, *, expected_fingerprint: str) -> list[str]:
+    import pyarrow.parquet as pq
+
     try:
         table = pq.read_table(path, columns=["content_hash", "split_role"])
         hashes = [str(value) for value in table.column("content_hash").to_pylist()]

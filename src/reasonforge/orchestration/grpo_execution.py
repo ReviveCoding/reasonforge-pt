@@ -14,7 +14,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal, cast
 
-import pyarrow.parquet as pq
 import yaml
 
 from reasonforge.config import file_sha256, identity_hash
@@ -686,32 +685,67 @@ def _sampler_from_schedule(
     )
 
 
+@dataclass
+class _ConsumedPrefix:
+    """Verified consumed state, independent of trainer prefetch and native checkpoints."""
+
+    schedule: PreparedUniformSchedule | None = None
+    completed: int = 0
+    state: dict[str, Any] | None = None
+
+    def replay(self, schedule: PreparedUniformSchedule, completed_groups: int) -> dict[str, Any]:
+        if not 0 <= completed_groups <= len(schedule.task_ids):
+            raise RuntimeError("completed group count is outside the frozen schedule")
+        reuse = (
+            self.schedule is schedule
+            and self.state is not None
+            and self.state.get("total_selections") == self.completed <= completed_groups
+        )
+        start = self.completed if reuse else 0
+        source = self.state if reuse and self.state is not None else schedule.initial_sampler_state
+        sampler = ComparisonSampler.from_state_dict(source)
+        for ordinal in range(start, completed_groups):
+            if sampler.select(1)[0] != schedule.task_ids[ordinal]:
+                raise RuntimeError(
+                    "completed-prefix sampler replay differs from frozen task schedule"
+                )
+        state = sampler.state_dict()
+        if state.get("total_selections") != completed_groups:
+            raise RuntimeError("completed-prefix sampler state has incorrect selection accounting")
+        self.schedule, self.completed, self.state = schedule, completed_groups, copy.deepcopy(state)
+        return state
+
+
 def _completed_prefix_sampler_state(
     schedule: PreparedUniformSchedule, completed_groups: int
 ) -> dict[str, Any]:
-    """Reconstruct state at the consumed-group boundary, excluding prefetch.
+    """Replay the entire consumed prefix from its initial state."""
+    return _ConsumedPrefix().replay(schedule, completed_groups)
 
-    A DataLoader may ask the sampler for the next generation group before the
-    current optimizer step checkpoint is published. The live sampler is then
-    ahead of reward/journal accounting and is not a resumable state. Replaying
-    the immutable schedule from its initial state creates the exact state after
-    only the groups that completed reward scoring and gradient accounting.
-    """
 
-    if not 0 <= completed_groups <= len(schedule.task_ids):
-        raise RuntimeError("completed group count is outside the frozen schedule")
-    sampler = ComparisonSampler.from_state_dict(schedule.initial_sampler_state)
-    observed = tuple(sampler.select(1)[0] for _ in range(completed_groups))
-    expected = schedule.task_ids[:completed_groups]
-    if observed != expected:
-        raise RuntimeError("completed-prefix sampler replay differs from frozen task schedule")
-    state = sampler.state_dict()
-    if state.get("total_selections") != completed_groups:
-        raise RuntimeError("completed-prefix sampler state has incorrect selection accounting")
-    return state
+def _checkpoint_prefetch_audit(
+    step: int,
+    completed: int,
+    canonical: Mapping[str, Any],
+    live: Mapping[str, Any],
+    policy: str,
+) -> dict[str, Any]:
+    return {
+        "status": "COMPLETED_PREFIX_BOUND",
+        "optimizer_step": step,
+        "completed_rollout_groups": completed,
+        "policy": policy,
+        "canonical_total_selections": canonical["total_selections"],
+        "canonical_sampler_state_hash": identity_hash(canonical),
+        "live_total_selections": live["total_selections"],
+        "live_sampler_state_hash": identity_hash(live),
+        "prefetch_ahead_selections": int(live["total_selections"]) - completed,
+    }
 
 
 def _read_training_rows(path: Path) -> list[dict[str, Any]]:
+    import pyarrow.parquet as pq
+
     return [dict(row) for row in pq.read_table(path).to_pylist()]
 
 
@@ -1532,6 +1566,8 @@ def _execute_grpo_under_lease(
                 raise RuntimeError("optimizer-step and rollout-group accounting diverged")
             return control
 
+    consumed_prefix = _ConsumedPrefix()
+
     class QualificationStopCallback(TrainerCallback):  # type: ignore[misc]
         def on_step_end(self, _args: Any, state: Any, control: Any, **_kwargs: Any) -> Any:
             stop_after = (
@@ -1551,25 +1587,16 @@ def _execute_grpo_under_lease(
             # callback must have published and verified CHECKPOINT_COMPLETE
             # before the custom sampler/journal state can bind to this save.
             completed_groups = journal.completed_groups
-            canonical_sampler_state = _completed_prefix_sampler_state(schedule, completed_groups)
-            live_sampler_state = group_sampler.sampler.state_dict()
-            prefetch_audit = {
-                "status": "COMPLETED_PREFIX_BOUND",
-                "optimizer_step": int(state.global_step),
-                "completed_rollout_groups": completed_groups,
-                "policy": (
-                    qualification["sampler_checkpoint_policy"]
-                    if qualification is not None
-                    else "replay_completed_schedule_prefix"
-                ),
-                "canonical_total_selections": canonical_sampler_state["total_selections"],
-                "canonical_sampler_state_hash": identity_hash(canonical_sampler_state),
-                "live_total_selections": live_sampler_state["total_selections"],
-                "live_sampler_state_hash": identity_hash(live_sampler_state),
-                "prefetch_ahead_selections": (
-                    int(live_sampler_state["total_selections"]) - completed_groups
-                ),
-            }
+            canonical_sampler_state = consumed_prefix.replay(schedule, completed_groups)
+            prefetch_audit = _checkpoint_prefetch_audit(
+                int(state.global_step),
+                completed_groups,
+                canonical_sampler_state,
+                group_sampler.sampler.state_dict(),
+                qualification["sampler_checkpoint_policy"]
+                if qualification is not None
+                else "replay_completed_schedule_prefix",
+            )
             _atomic_json(
                 output_dir / f"SAMPLER_CHECKPOINT_AUDIT_step_{int(state.global_step):08d}.json",
                 prefetch_audit,
