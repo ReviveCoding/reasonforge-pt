@@ -14,7 +14,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal, cast
 
-import pyarrow.parquet as pq
 import yaml
 
 from reasonforge.config import file_sha256, identity_hash
@@ -745,6 +744,8 @@ def _checkpoint_prefetch_audit(
 
 
 def _read_training_rows(path: Path) -> list[dict[str, Any]]:
+    import pyarrow.parquet as pq
+
     return [dict(row) for row in pq.read_table(path).to_pylist()]
 
 
