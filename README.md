@@ -41,6 +41,12 @@ python -m pytest -q
 python scripts/validate_public_release.py
 ```
 
+For a new protected output set, `SinglePassProtectedOutputWriter` in
+`reasonforge.evaluation.protected_outputs_v3` accepts an empty manifest and its
+`RUN_PLAN.json`. Call `adopt(directory, run_plan_sha256=...)` once and
+`open(directory)` on restart. Its `append`, `verify`, and `complete` methods
+use the existing shard format. Frozen v1 and v2 runs keep their registered writer.
+
 Full GPU reproduction requires the pinned Qwen3-4B revision, licensed source data, qualified CUDA hardware, and the frozen training/evaluation protocol. Those large and restricted inputs are absent here. See [methodology](docs/methodology.md), [reproducibility](docs/reproducibility.md), [licensing](docs/licensing.md), and [claim boundaries](docs/claim_boundaries.md).
 
 ## Repository map
