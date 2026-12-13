@@ -73,16 +73,37 @@ def validate() -> list[str]:
     ) != (167, 37, 37, 16, 1):
         errors.append("internal release counts")
     seeds = load_csv("primary_seed_effects.csv")
-    if len(seeds) != 3 or not math.isclose(
-        sum(float(row["difference"]) for row in seeds) / 3, primary["c2_minus_c1"], abs_tol=1e-12
-    ):
-        errors.append("seed table disagrees with primary estimate")
+    expected = sorted(str(seed) for seed in design["seeds"])
+    if not expected or sorted(row.get("seed") or "" for row in seeds) != expected:
+        errors.append("seed table must cover each design seed exactly once")
+    else:
+        effects = []
+        for row in seeds:
+            try:
+                c1, c2, difference = (
+                    float(row[key]) for key in ("c1_score", "c2_score", "difference")
+                )
+            except (KeyError, TypeError, ValueError):
+                errors.append("malformed seed score")
+                continue
+            if not (0 <= c1 <= 1 and 0 <= c2 <= 1) or not math.isclose(
+                difference, c2 - c1, rel_tol=0, abs_tol=1e-12
+            ):
+                errors.append(f"inconsistent seed scores: {row['seed']}")
+                continue
+            effects.append(c2 - c1)
+        if len(effects) == len(expected):
+            estimate = math.fsum(effects) / len(effects)
+            if not math.isclose(estimate, primary["c2_minus_c1"], rel_tol=0, abs_tol=1e-12):
+                errors.append("seed table disagrees with primary estimate")
+            if (estimate >= primary["frozen_promotion_threshold"]) != primary["promotion_gate_met"]:
+                errors.append("seed table disagrees with promotion decision")
     for name in REQUIRED_TABLES:
         rows = load_csv(name)
         if not rows:
             errors.append(f"empty table: {name}")
         if any(
-            value.strip().lower() in {"nan", "inf", "-inf", "infinity", "-infinity"}
+            (value or "").strip().lower() in {"nan", "inf", "-inf", "infinity", "-infinity"}
             for row in rows
             for value in row.values()
         ):
