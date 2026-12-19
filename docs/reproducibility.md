@@ -13,6 +13,8 @@ python scripts/validate_public_release.py
 
 This layer checks exported sampler/statistics interfaces, portable result claims, CSV schemas, SVG validity, and local artifact links. It does not recreate model outputs or assert that the public summary is the original CP110 manifest.
 
+The E29 decision requires `configs/EXPERIMENT_REGISTRY.yaml` from the full research archive. The public export omits this file. Its validator checks the exported evidence independently. A missing, duplicate or incomplete prerequisite cannot authorize a new decision.
+
 ## Full GPU research layer
 
 The frozen model identity is `Qwen/Qwen3-4B` at revision `1cfa9a7208912126459214e8b04321603b3df60c`. The common 4B initialization used QLoRA with NF4 double quantization and BF16 compute, a fresh adapter with rank 8, alpha 16, dropout 0.05, and `q_proj`/`v_proj` targets. The reference SFT stage used 60 steps. The matched C1/C2 GRPO stage used 32 optimizer steps, 64 rollout groups, and 512 total rollouts. The actual frozen configs under [`configs/`](../configs/) provide the detailed research settings.
