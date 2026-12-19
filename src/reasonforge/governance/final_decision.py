@@ -152,8 +152,38 @@ def _render(result: dict[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def require_prerequisite_registry(root: Path) -> None:
+    """Reject missing or ambiguous phase records before reading protected evidence."""
+    path = root / "configs/EXPERIMENT_REGISTRY.yaml"
+    if not path.is_file():
+        raise DecisionEvidenceError(
+            "E29 requires configs/EXPERIMENT_REGISTRY.yaml from the full research archive. "
+            "Use scripts/validate_public_release.py for the public snapshot."
+        )
+    try:
+        registry = yaml.safe_load(path.read_text("utf-8"))
+    except (OSError, UnicodeError, yaml.YAMLError) as exc:
+        raise DecisionEvidenceError("Unreadable E29 experiment registry") from exc
+    rows = registry.get("experiments") if isinstance(registry, dict) else None
+    if not isinstance(rows, list):
+        raise DecisionEvidenceError("Invalid E29 experiment list")
+    statuses: dict[str, object] = {}
+    for row in rows:
+        key = row.get("experiment_id") if isinstance(row, dict) else None
+        if not isinstance(key, str) or not key.strip() or key in statuses:
+            raise DecisionEvidenceError("Invalid or duplicate E29 experiment ID")
+        statuses[key] = row.get("status")
+    required = ("E04", "E07", "E24", "E25", "E26", "E27", "E28")
+    incomplete = [key for key in required if statuses.get(key) != "COMPLETE"]
+    if incomplete:
+        raise DecisionEvidenceError(
+            "E29 prerequisite registry status incomplete: " + ", ".join(incomplete)
+        )
+
+
 def build_final_decision(root: Path, *, publish: bool = False) -> dict[str, Any]:
     root = root.resolve()
+    require_prerequisite_registry(root)
     store = ProjectCheckpointStore(root / "evidence/checkpoints")
     checkpoint = store.verify(root / CP80, expected_checkpoint_id="CP80_REPLICATION_COMPLETE")
     cp80 = _read(root, f"{CP80}/REPLICATION_COMPLETE_EVIDENCE_BINDINGS.json")
@@ -185,12 +215,6 @@ def build_final_decision(root: Path, *, publish: bool = False) -> dict[str, Any]
     for path, value in systems["outputs"].items():
         verify_binding(root, {"path": path, **value})
     disposition = _read(root, "evidence/training/E36/FOUR_B_DISPOSITION.json")
-    registry = yaml.safe_load((root / "configs/EXPERIMENT_REGISTRY.yaml").read_text("utf-8"))
-    statuses = {row["experiment_id"]: row.get("status") for row in registry["experiments"]}
-    if any(
-        statuses.get(key) != "COMPLETE" for key in ("E04", "E07", "E24", "E25", "E26", "E27", "E28")
-    ):
-        raise DecisionEvidenceError("E29 prerequisite registry status incomplete")
     outcome = apply_frozen_decision(
         analysis["decision"], integrity_passed=True, recovery_qualified=qualified
     )
