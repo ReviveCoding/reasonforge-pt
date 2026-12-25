@@ -58,3 +58,5 @@ Full GPU reproduction requires the pinned Qwen3-4B revision, licensed source dat
 Three seeds do not support high-powered population inference. Public-benchmark pretraining contamination cannot be excluded. Exploratory slices and routing are not promotion evidence; systems measurements apply to the observed replay environment. Human labels did not enter the decision. [Further limitations](docs/limitations.md).
 
 The authoritative decision is **RETAIN_CONVENTIONAL_4B**. The internal post-final release reached `CP110_POST_CP100_ANALYTICS_COMPLETE`: 167 bound artifacts, 37/37 final integrity checks, and 16 passing tests with one expected xfail. These are internal release checks; this public export has its own CPU-safe CI suite. The public summary is derived from that release and does not replace its scientific evidence.
+
+[Technical report](TECHNICAL_REPORT.md)
