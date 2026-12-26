@@ -16,27 +16,33 @@
 \setlength{\tabcolsep}{4.5pt}
 \raggedbottom
 \setlength{\emergencystretch}{3em}
-\newcommand{\sub}[1]{\par\medskip{\large\bfseries\sffamily\color{Ink}#1\par}\nobreak}
+\newcommand{\sub}[1]{\subsection{#1}}
 \newcommand{\kicker}[1]{{\sffamily\bfseries\small\color{Teal}#1\par}\nobreak}
-\newcommand{\chaptertitle}[2]{\newpage\pdfbookmark[0]{#2}{part\thepage}\kicker{#1}\vspace{1pt}{\raggedright\color{Ink}\sffamily\fontsize{21}{24}\selectfont\bfseries #2\par}\vspace{5pt}}
+
 \newcommand{\mathline}[1]{\par\begingroup
 \setlength{\fboxsep}{9pt}\sbox0{$\displaystyle #1$}
 \colorbox{Mist}{\makebox[\dimexpr\linewidth-2\fboxsep\relax][c]{\color{Ink}\ifdim\wd0>.92\linewidth\resizebox{.92\linewidth}{!}{\usebox0}\else\usebox0\fi}}\par\endgroup}
 \newcommand{\entry}[2]{\par\noindent\hangindent=2.7em\hangafter=1\makebox[2.7em][l]{\textsf{\bfseries\color{Muted}#1}}#2\par}
+\setcounter{secnumdepth}{1}
+\clubpenalty=7000\widowpenalty=7000\displaywidowpenalty=7000
 \makeatletter
+\renewcommand{\section}{\@startsection{section}{1}{0pt}{-2.6ex plus -.6ex minus -.1ex}{.7ex}{\raggedright\color{Ink}\LARGE\sffamily\bfseries}}
+\renewcommand{\subsection}{\@startsection{subsection}{2}{0pt}{-1.6ex plus -.2ex}{.2ex}{\raggedright\color{Teal}\large\sffamily\bfseries}}
 \def\ps@research{\def\@oddhead{\hbox to\textwidth{\color{Teal}\rule{15pt}{3pt}\hspace{7pt}\small\sffamily\bfseries RESEARCH\hfill\color{Muted}\footnotesize reasonforge-pt}}
 \def\@oddfoot{\hbox to\textwidth{\sffamily\footnotesize\color{Muted}Jinwoo Bae\hfill Technical report\quad\textcolor{Teal}{\bfseries\thepage}}}
 \let\@evenhead\@oddhead\let\@evenfoot\@oddfoot}
 \makeatother
 \pagestyle{research}
 \begin{document}
+
+
 \color{Ink}
 \linespread{1.075}\selectfont
 
 
 \pdfbookmark[0]{Adaptive task selection in matched Qwen3-4B post-training}{opening}
 
-\kicker{01\quad RESEARCH QUESTION}
+\kicker{RESEARCH QUESTION}
 
 {\raggedright\fontsize{25}{28}\selectfont\sffamily\bfseries Adaptive task selection in matched Qwen3-4B post-training\par}
 
@@ -46,11 +52,11 @@
 
 ReasonForge-PT tests whether changing which tasks the model trains on improves the final task score under a fixed rollout budget. The frozen promotion criterion required a gain of 0.030000. The estimated gain was 0.008519.
 
-\sub{Main finding}
+\textsf{\bfseries\color{Teal}Principal finding.}\enspace
 
 The largest paired change is less than half the practical target. Changing the weight of the three recorded seeds cannot turn the observed comparison into a passing one.
 
-\sub{Controlled contrast}
+\section{Controlled contrast}
 
 Both arms start from the same Qwen3-4B SFT/QLoRA adapter and share the training pool, optimizer, reward architecture, rollout budget and evaluation configuration. C1 samples uniformly. C2 uses the Reliability-Constrained Adaptive Curriculum. The curriculum changes sampling while leaving the GRPO gradient estimator in place.
 
@@ -67,11 +73,33 @@ Uniform and adaptive curricula & Matched score at fixed rollout budget & Three s
 \bottomrule
 \end{tabular}\par\endgroup
 
-\vfill{\small\sffamily\color{Muted}Source revision\quad\href{https://github.com/ReviveCoding/reasonforge-pt/tree/209a233f4f5a21673dd37ac9eb9890887668fa8f}{\texttt{209a233f4f5a}}\hfill Recorded evidence \enspace 2\quad Analysis \enspace 3\quad Audit \enspace 4\par}
+
 
 \normalsize
 
-\chaptertitle{02\quad EVIDENCE}{Experimental record}
+
+
+\section{How a change in the sampler changes the update}
+
+Both arms start from the same Qwen3-4B supervised QLoRA adapter. The intervention occurs before generation. It changes which tasks supply a rollout group while keeping the reward construction, update rule and training resources fixed. A second experiment that changes the optimizer or permits additional attempts on failed tasks would answer a different question.
+
+\subsection{Group-normalized advantages}
+
+For a task $x$ let rewards $r_1,\ldots,r_G$ correspond to a sampled group and write $\bar r$ and $s$ for the within-group mean and standard deviation. An idealized centered score term, before ratio clipping or a reference penalty, is
+
+\mathline{A_j={r_j-\bar r\over s+\epsilon},\qquad g(x)={1\over G}\sum_j A_j\nabla_\theta\log\pi_\theta(y_j\mid x).}
+
+The advantages sum to zero since $\sum_j(r_j-\bar r)=0$. A group with equal rewards has zero centered term, even if its mean reward is large. Sampling more such groups can spend the same number of rollouts while reducing the number with a directional signal. Other terms in the training objective may still contribute.
+
+\subsection{An exact sampler contrast at a shared checkpoint}
+
+For task probabilities $q_1,q_2$ and a common model state, linearity of expectation gives
+
+\mathline{E_{q_2}g-E_{q_1}g=\sum_x(q_2(x)-q_1(x))E[g(x)\mid x].}
+
+The identity holds at a fixed state with the same conditional generator. After training begins the two arms can visit different states, changing the conditional gradients as well. Correcting by $q_1(x)/q_2(x)$ would estimate a uniform-target update only under common support and fixed conditional sampling. It would remove part of the intervention being tested.
+
+\section{Results for the specified comparison}
 
 \begingroup 
 
@@ -98,7 +126,17 @@ The primary mean covers about 28.4\% of the required gain. The three runs provid
 
 \endgroup
 
-\chaptertitle{03\quad ANALYSIS}{How much each training seed contributes}
+
+
+\section{Overlapping example and seed uncertainty}
+
+The three positive contrasts average 0.008519. At a practical requirement of 0.030000 the gap is 0.021481. The 150 unique example identities each contribute multiple measurements. A resample intended to generalize over tasks should carry both policies and all seed outcomes for an example together. To generalize over training runs, hold the example set fixed and inspect how the conclusion changes across independent training seeds.
+
+With three independent fair seed signs, all three positive has probability $1/8$ in the prespecified direction and $1/4$ for either unanimous sign. This calculation deliberately ignores magnitudes. It is a separate resolution check from the recorded seed-stratified interval. Adding evaluation repeats of the same three fitted policies cannot increase the number of independent training runs.
+
+A positive average under a fixed budget does not identify why it occurred. Record task frequencies, within-group reward dispersion, valid completions and update counts on the same training clock. Compare adaptive and uniform selection on a held-out family only after fixing the curriculum. Inspecting the failures and then changing their weights moves those examples into development.
+
+\section{How much each training seed contributes}
 
 Write $d_s$ for the mean C2 minus C1 difference over all 150 tasks in seed $s$. Let $w_s$ be nonnegative weights summing to one. The primary analysis weights the three seeds equally. The sensitivity calculation keeps all task identities fixed.
 
@@ -125,33 +163,83 @@ Every convex reweighting of the recorded seed differences falls below the promot
 
 The omission diagnostic uses the printed differences, which were rounded after computing paired changes. The smallest two-seed mean follows from dropping seed 1701. The resulting range measures leverage over three fits and cannot serve as a confidence interval.
 
-\chaptertitle{04\quad VERIFICATION}{Training variation and evaluation variation}
+
+
+\section{Curriculum selection and scale transfer}
+
+\subsection{Earlier development and the change of scale}
+
+{\small\sffamily\color{Muted}A1, pp. 3, 5\par}\nopagebreak
+
+The research proceeded through a 1.7B development-and-falsification stage and a stricter Qwen3-4B scale-transfer stress test. Stage I compared supervised fine-tuning (SFT), offline preference optimization, uniform GRPO, adaptive curricula, RCAC, and ablations, followed by protected evaluation and three-seed finalist replication. RCAC superiority and improved sample efficiency were not established. Across the three frozen seeds, RCAC minus the conventional finalist was +0.041667 on protected reasoning with a descriptive interval of [-0.062500, +0.166667], and 0 on protected tool use. Neither primary gate passed. The frozen Stage I decision was RETAIN\_\allowbreak{}BASELINE.
+
+Stage II began from a common Qwen3-4B SFT/QLoRA adapter. C1 used uniform task sampling and C2 used RCAC sampling. All other material training settings were frozen to be identical. Each arm used 32 optimizer steps, 64 rollout groups, and 512 rollouts, replicated over seeds 1701, 1702, and 1703. The locked primary endpoint was the matched C2-minus-C1 task-score difference over the same 150 stable examples per seed. A practical promotion threshold of +0.03 was frozen before the final evaluation.
+
+The primary research question was: can reliability-constrained adaptive task selection improve the sample efficiency and final quality of post-training beyond strong SFT, preference-optimization, and standard GRPO baselines while preserving instruction following, truthfulness, safety, broad capability, and reproducibility? RCAC was framed as a curriculum strategy that isolates what data to train on and when to train on it from the underlying optimizer.
+
+The practical promotion threshold was frozen at $\Delta$ = +0.03. The 450 seed-example cells are repeated observations of 150 examples across three seeds, not 450 independent benchmark examples. The frozen CP100 seed-stratified interval governs the primary decision. Later crossed seed-by-example bootstrap calculations are explicitly post-final sensitivity analyses.
+
+Curriculum learning studies whether the order or selection of examples can improve optimization and generalization. ReasonForge-PT extends this idea to post-training task selection, but places an explicit supervision-reliability gate ahead of difficulty/informativeness weighting. Parameter-efficient adaptation uses LoRA and QLoRA to make local experiments feasible. DPO provides a direct preference-optimization baseline without on-policy RL, while GRPO, introduced with DeepSeekMath, provides a memory-efficient group-relative RL optimizer. RCAC is evaluated under GRPO to avoid conflating curriculum effects with a new optimizer.
+
+\subsection{Selecting the central contrast}
+
+{\small\sffamily\color{Muted}A1, pp. 7, 8\par}\nopagebreak
+
+The E20 no-difficulty adapter completed 32 steps / 64 groups / 512 rollouts and scored 0.33929 on the fixed 36-row development set. Its paired difference versus E18 RCAC was only +0.00238 with a 95\% bootstrap interval of [-0.07857, +0.08571], so the ablation did not resolve a development advantage. This is useful mechanism evidence: the curriculum changed materially when the difficulty component was removed, but the observed quality difference remained unresolved.
+
+ReasonForge-PT separates training/development assets from locked or diagnostic evaluation assets. The design treats access timing and role as scientifically material. Final evaluation outcomes cannot define training curricula, thresholds, checkpoints, or retrospective slices used for promotion. Benchmark and model licensing is handled separately from the project's Apache-2.0 original code license.
+
+Difficulty / reliability / informativeness variants Isolate which curriculum components materially alter selection.
+
+The frozen conventional finalist was E16 terminal-reward uniform GRPO. The RCAC finalist was E18. Finalist replication used three observed training seeds and fixed training budgets. The Stage I primary protected sets contained only 16 recurring protected units per primary endpoint per seed, so the study explicitly treated the resulting inference as low-powered.
+
+\subsection{Matched rollouts and dependence}
+
+{\small\sffamily\color{Muted}A1, pp. 10, 11, 12\par}\nopagebreak
+
+Each training arm was replicated at seeds 1701, 1702, and 1703. The locked-final evaluation used the same 150 stable example identities within each seed, resulting in 450 repeated seed-example cells. Evaluation generation configuration and deterministic scorers were identical within seed.
+
+The 450 locked cells are 150 example identities observed across three seeds. Treating all 450 cells as independent benchmark examples would understate dependence. Accordingly, pooled binary transition counts are descriptive, exact McNemar tests are reported separately by seed, and the post-final crossed seed-by-example bootstrap is labeled sensitivity rather than a replacement primary analysis.
+
+The core hypothesis concerns both what is selected for training and whether that selection improves learning efficiency. Mechanism checks confirmed that some RCAC components can materially change the rollout schedule, but the study did not establish a corresponding generalization advantage.
+
+Seed-specific exact McNemar p-values were 0.7539, 1.0, and 1.0 for seeds 1701, 1702, and 1703, respectively. The pooled post-final clustered sign-flip sensitivity did not support treating the 11 recoveries versus 8 regressions as a robust population-level directional effect.
+
+\subsection{Post-selection error analysis}
+
+{\small\sffamily\color{Muted}A1, pp. 13, 15, 16\par}\nopagebreak
+
+The crossed post-final sensitivity interval was [-0.010370, +0.030741]. Approximate detection probabilities were 0.077 for a 0.01 effect, 0.287 for 0.02, 0.671 for 0.03, 0.938 for 0.04, and 0.994 for 0.05. The approximate 80\% detectable effect was 0.0335. These post-final calculations help characterize limited sensitivity with only three training seeds. They are not grounds to revise the primary decision.
+
+Bounded robustness evaluation included reasoning, instruction, and tool-use perturbations. Small diagnostic subsets showed mixed C1/C2 contrasts rather than a consistent RCAC robustness advantage. For example, one six-example main-condition comparison favored C1 at seeds 1701 and 1702 and C2 at seed 1703, while several controlled perturbation conditions produced ties or uniformly low success. The correct interpretation is bounded fragility characterization, not a global robustness ranking.
+
+The stochastic diagnostic generated 1,800 rollouts. This scale supports within-protocol stability analysis, but the study still treats the sampled stochastic subset as diagnostic rather than promotion evidence.
+
+Routing models used only pre-outcome features and were validated separately under seed-held-out and example-group-held-out schemes. The final disposition was no robust routing benefit. This prevents heterogeneous post-hoc slices from being converted into an unsupported deployment policy or promotion argument.
+
+A deterministic 60-pair blinded human-review packet was generated with arm identities hidden and adjudication fields left empty. Human labels remain pending and did not influence CP100 or CP110. No human preference result is reported.
+
+Several explanations are consistent with the data but are not established causal mechanisms: the adaptive curriculum effect may be smaller than example-and seed-level variability. Training reward improvements may not transport to protected evaluation. Task diversity and reliability estimates may be insufficiently informative. Or fixed local-compute budgets may be too small to realize curriculum effects. These are hypotheses for future work, not conclusions of the present study.
+
+\section{Reproducing the comparison}
 
 \kicker{Audit unit\quad training seed}
 
 Join each rollout evaluation to its seed, task and sampler. Verify equality of the adapter, prompt pool and optimization budget. Compute differences before pooling tasks. For uncertainty about new task identities, draw the same task indices across seeds so that repeatedly used questions remain linked.
 
-\sub{Statistical considerations}
-
-Reusing one evaluation panel across training seeds creates two sources of uncertainty. A paired change on unit $i$ under fit $s$ can reflect a difficult unit, a favorable fit or their interaction. Consider the diagnostic crossed-effects model
-
-\mathline{D_{si}=\mu+A_s+B_i+E_{si},\qquad \operatorname{Var}(\bar D)=\frac{\sigma_A^2}{S}+\frac{\sigma_B^2}{N}+\frac{\sigma_E^2}{SN}.}
-
-The variance expression follows when the three centered effects are mutually independent and independent across their own indices. Each fit effect enters the grand mean with weight $1/S$, each unit effect with weight $1/N$ and each residual with weight $1/(SN)$. New fits reduce the first component while leaving the second unchanged.
-
-This model applies directly to additive differences. For nonlinear metrics, rebuild each metric after resampling the units and use identical unit draws across fits. Report the distribution across fits separately. With only a few seeds, fitting all variance components can itself be unstable. A leave-one-fit-out comparison measures leverage without assuming normal seed effects.
-
 \sub{Later diagnostics and replication}
 
 The later 558 matched pairs and 1,800 stochastic rollouts address error transitions, sensitivity and uncertainty. Their denominators differ from the primary comparison. The 60-pair human review packet awaits labels. Run {\small\texttt{python scripts/\allowbreak{}validate\_public\_release.py}} to verify the public export. The posted summaries and configuration records support arithmetic checks. Repeating training requires the external data, adapters and runtime manifests.
 
-\chaptertitle{05\quad SOURCES}{Evidence and references}
 
-\sub{reasonforge-pt}
 
-{\small\sffamily\color{Muted}The repository links below identify the evidence revision. The additional calculations on pages 2 and 3 use the stated inputs and assumptions.\par}
+\section{Study records and references}
+
+\subsection{Source files at the evidence revision}
 
 \begingroup\small\raggedright
+
+
 
 \entry{R1}{\href{https://github.com/ReviveCoding/reasonforge-pt/blob/209a233f4f5a21673dd37ac9eb9890887668fa8f/README.md}{Project documentation}}
 
@@ -163,13 +251,25 @@ The later 558 matched pairs and 1,800 stochastic rollouts address error transiti
 
 \entry{R5}{\href{https://github.com/ReviveCoding/reasonforge-pt/blob/209a233f4f5a21673dd37ac9eb9890887668fa8f/configs/analysis/c1_c2_fairness_contract_v2.yaml}{configs/\allowbreak{}analysis/\allowbreak{}c1\_\allowbreak{}c2\_\allowbreak{}fairness\_\allowbreak{}contract\_\allowbreak{}v2.yaml}}
 
+
+
+\entry{A1}{Jinwoo Bae. \emph{ReasonForge-PT}. Author archive. Page references identify the material adapted in the experimental account.}
+
 \endgroup
 
-\sub{Methods and data}
+\subsection{Methods and data}
+
+
 
 DeepSeekMath [M1] describes GRPO and LoRA [M2] describes low-rank adaptation. The intervention changes sampling. Resampling [M3] must preserve the repeated identities used by both curricula to avoid confounding the curriculum with task composition.
 
+
+
+\textsf{\color{Teal}[S1]} The starting adapter uses parameter-efficient supervised fitting. The primary contrast changes the later task sampler.
+
 \begingroup\small\raggedright
+
+
 
 \entry{M1}{\href{https://arxiv.org/abs/2402.03300}{Zhihong Shao et al. (2024). DeepSeekMath: Pushing the Limits of Mathematical Reasoning in Open Language Models. arXiv 2402.03300.}}
 
@@ -177,9 +277,15 @@ DeepSeekMath [M1] describes GRPO and LoRA [M2] describes low-rank adaptation. Th
 
 \entry{M3}{\href{https://doi.org/10.1214/aos/1176344552}{B. Efron (1979). Bootstrap Methods: Another Look at the Jackknife. Annals of Statistics. 10.1214/aos/1176344552}}
 
+
+
+\entry{S1}{\href{https://arxiv.org/abs/2305.14314}{Tim Dettmers et al. (2023). QLoRA. Efficient finetuning of quantized LLMs. NeurIPS.}}
+
 \endgroup
 
-\vfill\textcolor{Teal}{\rule{\linewidth}{.5pt}}
+\medskip\textcolor{Teal}{\rule{\linewidth}{.5pt}}
+
+
 
 {\small\sffamily\href{https://github.com/ReviveCoding/reasonforge-pt}{ReviveCoding / reasonforge-pt}\par}
 
